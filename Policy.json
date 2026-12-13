@@ -1,0 +1,12 @@
+{
+  "StoreFail":15,"StoreWarn":20,
+  "LoadFail":90,"LoadWarn":80,"ReadyFail":10,"ReadyWarn":5,
+  "DiskFail":10,"DiskWarn":20,"GiBFail":20,"GiBWarn":50,
+  "ConsoleWarnings":10,
+  "Technical":["/demo/runtime/overlay*","*/sandbox/runtime/overlay*"],
+  "Skip":["vCLS-*"],
+  "Sites":{
+    "Harbor":{"CPU":["vm-015"],"Guest":["vm-016"],"Mount":["vm-017|/data","vm-018|/old"],"Store":["pool-08"]},
+    "Summit":{"CPU":["vm-007"],"Guest":[],"Mount":["vm-017|/data"],"Store":[]}
+  }
+}

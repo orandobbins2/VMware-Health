@@ -1,0 +1,6 @@
+out/
+second/
+.vscode/
+*.log
+.env*
+*.next
