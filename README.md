@@ -1,6 +1,6 @@
 # VMware Health
 
-[Open the live demo](https://raw.githack.com/orandobbins2/VMware-Health/main/demo/VMware-Health.html)
+[Open the live demo](https://raw.githack.com/orandobbins2/VMware-Health/7a8a7e04e1f66411f1d13a559dccd7f32bd04ea5/demo/VMware-Health.html)
 
 **PowerShell 7.2+ · Virtual infrastructure analytics · Offline synthetic telemetry**
 
