@@ -45,4 +45,39 @@ Assert-Case @($r.rows|Where-Object {$_.Name -eq 'vm-015' -and $_.Status -eq 'Exc
 foreach($c in $r.checks){
     Assert-Case ($c.Pass+$c.Fail+$c.Warning+$c.Errors+$c.Excluded+$c.Missing) @($r.rows|Where-Object Kind -eq $c.Kind).Count "Reconcile $($c.Kind)"
 }
+# Round-trip a generated fixture so tests also work with a customized Data folder.
+$raw=New-SyntheticSnapshot $p Harbor 120 42
+$fixture=ConvertTo-Json -InputObject $raw -Depth 12 -Compress | ConvertFrom-Json -AsHashtable
+$fixture.Datastores[0].FreeSpaceGB=5000
+$changed=Invoke-Health $p Harbor 120 42 $fixture
+Assert-Case $changed.rows[0].Status Pass 'Restored headroom'
+Assert-Case $changed.checks[0].Findings 2 'Recomputed datastore findings'
+Assert-Case $changed.checks[1].Fail $r.checks[1].Fail 'CPU unaffected'
+$fixture.Machines[0].Pool='not-a-pool'
+$rejected=$false
+try { $null=Invoke-Health $p Harbor 120 42 $fixture }
+catch { if($_.Exception.Message -notlike 'Unknown pool*'){throw}; $rejected=$true }
+Assert-Case $rejected $true 'Orphaned VM rejected'
+foreach($kind in 'Guest','Datastore'){
+    $measured=@($r.rows | Where-Object { $_.Kind -eq $kind -and $_.Contains('Capacity') })
+    Assert-Case ($measured.Count -gt 0) $true "$kind measurements"
+    Assert-Case @($measured | Where-Object { $_.Used + $_.Free -ne $_.Capacity }).Count 0 "$kind storage balance"
+}
+. "$PSScriptRoot/Consolidate.ps1"
+$config=Get-Content "$PSScriptRoot/Environments.json" -Raw|ConvertFrom-Json
+$sources=foreach($entry in $config){
+    $data=Read-Snapshot (Join-Path $PSScriptRoot $entry.Folder)
+    [pscustomobject]@{Config=$entry;Report=Invoke-Health $p $entry.Site $data.Machines.Count $entry.Seed $data}
+}
+$fleet=Merge-HealthReports $sources $p
+Assert-Case $fleet.environments.Count 8 'Sites'
+Assert-Case $fleet.domains.Count 8 'Domains'
+Assert-Case @($fleet.inventory.Name | Sort-Object -Unique).Count $fleet.inventory.Count 'Unique VM names'
+foreach($entry in $config){
+    Assert-Case $fleet.telemetry.Contains("$($entry.Site) · vm-025/24h") $true 'VM series isolated'
+}
+foreach($check in $fleet.checks){
+    $sum=($fleet.environments.Checks | Where-Object Kind -eq $check.Kind | Measure-Object Findings -Sum).Sum
+    Assert-Case $check.Findings $sum 'Site findings reconcile'
+}
 "Passed $script:n checks."

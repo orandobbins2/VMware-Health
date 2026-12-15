@@ -1,0 +1,50 @@
+[
+  {
+    "Name": "pool-01",
+    "CapacityGB": 4096,
+    "FreeSpaceGB": 696,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-02",
+    "CapacityGB": 12288,
+    "FreeSpaceGB": 2212,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-03",
+    "CapacityGB": 6144,
+    "FreeSpaceGB": 2028,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-04",
+    "CapacityGB": 15360,
+    "FreeSpaceGB": 9370,
+    "State": "Detached"
+  },
+  {
+    "Name": "pool-05",
+    "CapacityGB": 20480,
+    "FreeSpaceGB": 5734,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-06",
+    "CapacityGB": 11264,
+    "FreeSpaceGB": 4393,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-07",
+    "CapacityGB": 10240,
+    "FreeSpaceGB": 2355,
+    "State": "Available"
+  },
+  {
+    "Name": "pool-08",
+    "CapacityGB": 14336,
+    "FreeSpaceGB": 6595,
+    "State": "Available"
+  }
+]

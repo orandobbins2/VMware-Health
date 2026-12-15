@@ -1,0 +1,58 @@
+[
+  {
+    "Site": "Harbor",
+    "Domain": "harbor.example.org",
+    "VCenter": "vc01.harbor.example.org",
+    "Folder": "Data",
+    "Seed": 42
+  },
+  {
+    "Site": "Summit",
+    "Domain": "summit.example.org",
+    "VCenter": "vc02.summit.example.org",
+    "Folder": "Data/Summit",
+    "Seed": 91
+  },
+  {
+    "Site": "Meadow",
+    "Domain": "meadow.example.org",
+    "VCenter": "vc03.meadow.example.org",
+    "Folder": "Data/Meadow",
+    "Seed": 123
+  },
+  {
+    "Site": "Ridge",
+    "Domain": "ridge.example.org",
+    "VCenter": "vc04.ridge.example.org",
+    "Folder": "Data/Ridge",
+    "Seed": 124
+  },
+  {
+    "Site": "Grove",
+    "Domain": "grove.example.org",
+    "VCenter": "vc05.grove.example.org",
+    "Folder": "Data/Grove",
+    "Seed": 125
+  },
+  {
+    "Site": "Bay",
+    "Domain": "bay.example.org",
+    "VCenter": "vc06.bay.example.org",
+    "Folder": "Data/Bay",
+    "Seed": 126
+  },
+  {
+    "Site": "Vale",
+    "Domain": "vale.example.org",
+    "VCenter": "vc07.vale.example.org",
+    "Folder": "Data/Vale",
+    "Seed": 127
+  },
+  {
+    "Site": "Dune",
+    "Domain": "dune.example.org",
+    "VCenter": "vc08.dune.example.org",
+    "Folder": "Data/Dune",
+    "Seed": 128
+  }
+]

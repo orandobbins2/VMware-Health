@@ -68,80 +68,102 @@ function Measure-Window($Policy,$Window,[int]$Processors,$Series) {
     }
 }
 
-function New-Telemetry($Index,$Window,$Processors,$Random) {
-    $daily=$Window -eq '24h'
-    $step=if($daily){300}else{1800}
-    $n=if($daily){288}else{336}
-    $times=[int[]]::new($n)
-    $load=[double[]]::new($n)
-    $ms=[int[]]::new($n)
-    $hot=$Index%23 -eq 1 -or ($daily -and $Index%17 -eq 3)
-    $busy=$Index%11 -eq 2
-    $base=if($hot){83}elseif($busy){76}else{$Random.Next(8,59)}
-    for($i=0;$i -lt $n;$i++){
-        $times[$i]=($i-$n+1)*$step
-        $wave=[math]::Sin($times[$i]/86400*2*[math]::PI)
-        $load[$i]=[math]::Round([math]::Max(0,$base+9*$wave+$Random.Next(-4,9)),1)
-        $r=if($hot){10+$wave*2+$Random.NextDouble()*3}elseif($Index%13 -eq 9){6+$Random.NextDouble()*2}else{$Random.NextDouble()*4}
-        $ms[$i]=[int]($r*10*$Processors*$step)
+. "$PSScriptRoot/SyntheticVMware.ps1"
+
+function Assert-StorageRecord($Record) {
+    foreach($key in 'CapacityGB','FreeSpaceGB'){
+        $value=$Record[$key]
+        if($value -isnot [ValueType] -or $value -is [bool] -or ![double]::IsFinite($value)){
+            throw "Invalid $key"
+        }
     }
-    if($Index%19 -eq 5){$ms=[int[]]@()}
-    [ordered]@{seconds=$times;load=$load;ms=$ms}
+    if($Record.CapacityGB -le 0){throw 'Capacity must be positive'}
 }
 
-function Invoke-Health($Policy,$Site,$Size,$Seed) {
+function Invoke-Health($Policy,$Site,$Size,$Seed,$Snapshot=$null) {
+    if($null -eq $Snapshot){$Snapshot=New-SyntheticSnapshot $Policy $Site $Size $Seed}
     $rules=$Policy.Sites.$Site
-    $random=[Random]::new($Seed)
+    $pools=@{}
+    $machines=@{}
+    $mounts=@{}
+    if(!$Snapshot.Machines.Count -or !$Snapshot.Datastores.Count){throw 'Empty inventory'}
+    foreach($store in $Snapshot.Datastores){
+        Assert-StorageRecord $store
+        if(!$store.Name -or $pools.ContainsKey($store.Name)){throw 'Missing or duplicate pool'}
+        $pools[$store.Name]=$true
+    }
+    foreach($vm in $Snapshot.Machines){
+        if(!$vm.Name -or $machines.ContainsKey($vm.Name)){throw 'Missing or duplicate VM'}
+        if(!$pools.ContainsKey($vm.Pool)){throw "Unknown pool for $($vm.Name)"}
+        if($vm.PoweredOn -isnot [bool] -or $vm.NumCpu -lt 1 -or $vm.NumCpu -ne [int]$vm.NumCpu){throw 'Invalid VM configuration'}
+        $machines[$vm.Name]=[Collections.Generic.List[object]]::new()
+    }
+    foreach($volume in $Snapshot.Disks){
+        Assert-StorageRecord $volume
+        $key="$($volume.VM)|$($volume.Path)"
+        if(!$machines.ContainsKey($volume.VM) -or !$volume.Path -or $mounts.ContainsKey($key)){throw "Invalid mount $key"}
+        $mounts[$key]=$true
+        $machines[$volume.VM].Add($volume)
+    }
+    foreach($key in $Snapshot.Performance.Keys){
+        if($key -notmatch '^(.+)/(24h|7d)$' -or !$machines.ContainsKey($Matches[1])){throw "Invalid sample key $key"}
+    }
     $rows=[Collections.Generic.List[object]]::new()
-    $series=@{}
+    $series=[ordered]@{}
     $inventory=[Collections.Generic.List[object]]::new()
     $matched=@{}
     $corrections=[Collections.Generic.List[string]]::new()
-    $storeCount=[math]::Max(8,[int][math]::Ceiling($Size/12))
-    for($i=1;$i -le $storeCount;$i++){
-        $name='pool-{0:D2}' -f $i
-        $capacity=$random.Next(4,22)*1024
-        $free=if($i -eq 1){420}elseif($i -eq 2){[int]($capacity*.18)}else{[int]($capacity*$random.Next(21,72)/100)}
-        $state=if($i -eq 4){'Detached'}else{'Available'}
+
+    foreach($store in $Snapshot.Datastores){
+        $name=$store.Name
+        $capacity=$store.CapacityGB
+        $free=$store.FreeSpaceGB
+        $state=$store.State
         $status=Get-StorageState $Policy Datastore $capacity $free $state
         if($name -in $rules.Store){$status='Excluded';$matched["Store/$name"]=$true}
-        $rows.Add([ordered]@{Kind='Datastore';Name=$name;Detail=$state;Capacity=$capacity;Free=$free;Pct=[math]::Round(100*$free/$capacity,2);Status=$status})
+        $rows.Add([ordered]@{Kind='Datastore';Name=$name;Detail=$state;Capacity=$capacity;Used=$(if($free -ge 0 -and $free -le $capacity){$capacity-$free});Free=$free;Pct=[math]::Round(100*$free/$capacity,2);Status=$status})
     }
-    for($i=1;$i -le $Size;$i++){
-        $name=if($i%47 -eq 0){"vCLS-$i"}else{'vm-{0:D3}' -f $i}
-        $vcpu=2 -shl ($i%4)
-        $pool='pool-{0:D2}' -f (1+(($i-1)%$storeCount))
-        $state=if($i%22 -eq 0){'Powered off'}elseif(@($Policy.Skip|Where-Object {$name -like $_}).Count){'System VM'}else{'Audited'}
+
+    foreach($vm in $Snapshot.Machines){
+        $name=$vm.Name
+        $vcpu=$vm.NumCpu
+        $pool=$vm.Pool
+        $state=if(!$vm.PoweredOn){'Powered off'}elseif(@($Policy.Skip|Where-Object {$name -like $_}).Count){'System VM'}else{'Audited'}
         $inventory.Add([ordered]@{Name=$name;vCPU=$vcpu;Pool=$pool;State=$state})
         if($state -ne 'Audited'){continue}
         foreach($window in '24h','7d'){
             $row=[ordered]@{Kind='CPU';Name=$name;Detail=$window;vCPU=$vcpu;Pool=$pool}
             if($name -in $rules.CPU){$row.Status='Excluded';$row.Reason='CPU exclusion';$matched["CPU/$name"]=$true}
-            elseif($i%31 -eq 8 -and $window -eq '7d'){$row.Status='No Data';$row.Reason='Usage unavailable'}
-            elseif($i%83 -eq 0 -and $window -eq '24h'){$row.Status='Error';$row.Reason='Simulated batch read error'}
-            else{
-                $samples=New-Telemetry $i $window $vcpu $random
+
+            elseif(!$Snapshot.Performance.Contains("$name/$window")){$row.Status='No Data';$row.Reason='Usage unavailable'}
+            elseif($Snapshot.Performance["$name/$window"].Contains('error')){
+                $row.Status='Error'
+                $row.Reason=$Snapshot.Performance["$name/$window"].error
+            }else{
+                $samples=$Snapshot.Performance["$name/$window"]
                 $row+=Measure-Window $Policy $window $vcpu $samples
                 if(!$row.ReadySamples){$row.Reason='Ready counter unavailable'}
                 $series["$name/$window"]=$samples
             }
             $rows.Add($row)
         }
-        $tools=if($i%18 -eq 6){'Stopped'}else{'Running'}
+
+        $tools=$vm.Tools
         $disk=[ordered]@{Kind='Guest';Name=$name;Pool=$pool;Tools=$tools}
         if($name -in $rules.Guest){$matched["Guest/$name"]=$true;$rows.Add($disk+@{Detail='All mounts';Status='Excluded';Reason='Guest exclusion'});continue}
         if($tools -eq 'Stopped'){$rows.Add($disk+@{Detail='No inventory';Status='No Data';Reason='Tools stopped'});continue}
-        $paths=if($i%2){'/','/data'}else{'C:\','D:\'}
-        if($i%9 -eq 1){$paths+='/demo/runtime/overlay/demo'}
-        foreach($path in $paths){
-            $capacity=if($path -eq '/data' -and $i%5 -eq 0){2048}else{128}
-            $free=if($i%12 -eq 1){8}elseif($i%7 -eq 2){22}else{$random.Next(29,106)}
+
+        if(!$machines[$name].Count){$rows.Add($disk+@{Detail='No inventory';Status='No Data';Reason='No mounts collected'});continue}
+        foreach($volume in $machines[$name]){
+            $path=$volume.Path
+            $capacity=$volume.CapacityGB
+            $free=$volume.FreeSpaceGB
             $status=Get-StorageState $Policy Guest $capacity $free
             $reason=''
             if("$name|$path" -in $rules.Mount){
                 $status='Excluded';$reason='Configured mount';$matched["Mount/$name|$path"]=$true
             }elseif(@($Policy.Technical|Where-Object {$path -like $_}).Count){$status='Excluded';$reason='Overlay mount'}
-            $rows.Add($disk+[ordered]@{Detail=$path;Capacity=$capacity;Free=$free;Pct=[math]::Round(100*$free/$capacity,2);Status=$status;Reason=$reason})
+            $rows.Add($disk+[ordered]@{Detail=$path;Capacity=$capacity;Used=$(if($free -ge 0 -and $free -le $capacity){$capacity-$free});Free=$free;Pct=[math]::Round(100*$free/$capacity,2);Status=$status;Reason=$reason})
         }
     }
     foreach($stage in 'CPU','Guest','Store','Mount'){
@@ -149,7 +171,13 @@ function Invoke-Health($Policy,$Site,$Size,$Seed) {
             if(!$matched["$stage/$rule"]){$corrections.Add("$stage / $rule")}
         }
     }
-    $checks=foreach($kind in 'Datastore','CPU','Guest'){
+    $checks=@(Get-HealthChecks $rows)
+    [ordered]@{site=$Site;seed=$Seed;checks=$checks;overall=Get-Rollup $checks.Status;rows=$rows;inventory=$inventory
+        corrections=$corrections;policy=$Policy;telemetry=$series}
+}
+
+function Get-HealthChecks($rows){
+    foreach($kind in 'Datastore','CPU','Guest'){
         $subset=@($rows|Where-Object Kind -eq $kind)
         $values=@($subset|ForEach-Object {$_.Status})
         $issues=@($subset|Where-Object Status -in 'Fail','Warning'|ForEach-Object {$_.Name}|Sort-Object -Unique)
@@ -158,6 +186,4 @@ function Invoke-Health($Policy,$Site,$Size,$Seed) {
             Pass=@($values -eq 'Pass').Count;Missing=@($values -eq 'No Data').Count
             Errors=@($values -eq 'Error').Count;Excluded=@($values -eq 'Excluded').Count}
     }
-    [ordered]@{site=$Site;seed=$Seed;checks=$checks;overall=Get-Rollup $checks.Status;rows=$rows;inventory=$inventory
-        corrections=$corrections;policy=$Policy;telemetry=$series}
 }

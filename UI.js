@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id), db=JSON.parse($('payload').textContent);
+const $=id=>document.getElementById(id), fleet=JSON.parse($('payload').textContent);
 const esc=v=>String(v??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const count=(a,f)=>a.reduce((n,x)=>n+Number(!!f(x)),0), sum=(a,f)=>a.reduce((n,x)=>n+f(x),0);
 const btn=(l,a,v='',c='link')=>`<button class="${c}" data-act="${a}" data-val="${esc(v)}">${l}</button>`;
